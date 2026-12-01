@@ -210,6 +210,9 @@ def test_equal_weight_trims_and_top_ups_work_with_stops_resting(tmp_path):
             x["quantityAvailableForTrading"] = x["quantity"]
             x["walletImpact"]["currentValue"] = 18.0
     advance(ag, clock, 2, by=30)
+    resized = [e for e in _events(st, clock, "stop_resized") if e.get("after") == "active_trim"]
+    assert [e["ticker"] for e in resized] == ["MU_US_EQ"]                     # agent-1.27.3: a routine resize ...
+    assert not [e for e in _events(st, clock, "alert") if e["code"].startswith("stop_lapsed")]  # ... not a lapse
     top = [o for o in b.orders if o[0] == "TDC_US_EQ"]
     assert len(top) == 1 and top[0][1] > 0                                     # the top-up is not blocked by its stop
     assert st.read("stock_screen.json")["ew_done"]
@@ -278,3 +281,15 @@ def test_kill_rule_compares_like_with_like_when_a_vwrp_price_is_missing():
     assert abs(d["avg_vwrp_ret"] - 0.05) < 1e-12 and abs(d["avg_ret_bench"] - 0.03) < 1e-12
     cfg = {"active": {"kill_after_trades": 30}}
     assert "s" in active.kill_check(sc, cfg, {}, "now")          # +3% a trade vs VWRP +5%: killed (old code: kept)
+
+
+def test_an_unresolved_order_is_checked_again_within_seconds(tmp_path):
+    """agent-1.27.3: before, a fill the broker's history had not yet listed waited a full broker interval (5 min) to
+    be seen, and a trimmed holding sat without its stop for that long (1 Dec 2026, TDC/GPS/VSCO/TPR)."""
+    ag, b, st, clock = _screen_book(tmp_path)
+    advance(ag, clock, 1, by=30)
+    assert ag.due["broker"] - clock() > 20                                     # nothing open: the normal interval
+    st.intent(id="x1", ticker="MU_US_EQ", quantity=-0.01, value_gbp=-1.0, status="placed", order_id=999)
+    clock.t = ag.due["broker"]
+    ag._run("broker", ag.refresh_broker)                                       # history has no record of it yet
+    assert ag.due["broker"] - clock() == 20

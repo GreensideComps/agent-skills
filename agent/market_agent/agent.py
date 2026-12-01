@@ -271,6 +271,8 @@ class Agent:
         self.need_decide = True
         self.need_check = True
         self.due["prices"] = 0  # price the current holdings before deciding
+        if execution.unresolved(self.s.intents()):
+            return 20  # agent-1.27.3: the broker's history can lag a fill; look again soon, not at the full interval
 
     def broker_quotes(self) -> dict[str, dict]:
         """agent-1.21: London lines are priced from the broker's own position price ({yahoo symbol: {price, t}}), as
@@ -1610,7 +1612,11 @@ class Agent:
                 notes.append(f"broker stop for {n['ticker']} resized: {prev.get('qty')} -> {n['qty']}")
                 self.due["broker"] = 0
                 continue
-            if n["replace"] and not prev.get("resized"):
+            if n["replace"] and prev.get("why") == "active_trim" and not prev.get("resized"):
+                # agent-1.27.3: the stop was cancelled for a planned part-sale; re-placing it at the new size is routine
+                self.s.event("stop_resized", entry=n["entry_id"], ticker=n["ticker"], order_id=prev.get("order_id"),
+                             from_qty=prev.get("qty"), to_qty=n["qty"], after="active_trim")
+            elif n["replace"] and not prev.get("resized"):
                 self.alert("warn", f"stop_lapsed:{n['ticker']}", f"broker stop for {n['ticker']} was gone while "
                            "still held: placing it again")
             tries = ([] if n["ladder_only"] else [n["stop_px"]]) + active.clamp_ladder(n["stop_px"], n.get("px") or 0)

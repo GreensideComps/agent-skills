@@ -578,6 +578,20 @@ Sandisk's -30% broker stop sold it on 17 Nov and the screener bought it back on 
 
 Sandisk split 8-for-1 on 20 Nov. The broker cancelled its stop and the holding went from 0.037 to 0.296 shares, but the trade kept its pre-split entry price (804.96). At the US open the agent read -88.8% and sold it as a disaster stop; the true move since entry was about -11%. `active.split_factor` now compares the broker's share count with the shares the trade bought: a whole ratio of 2 to 50, or its inverse, within 2% is a split, and the entry price is divided by it for exits, broker stop levels and the exit review (`active.entry_px`). It applies only when the trade is the sole open one in that ticker. A pick sold by the agent-side disaster stop is also kept out until the next monthly refresh, like a broker stop (agent-1.27). Test: `test_a_stock_split_scales_the_entry_price_and_does_not_trip_the_disaster_stop`.
 
+## agent-1.27.3 (1 Dec 2026): a trimmed holding gets its smaller stop back within seconds
+
+Found in the 1 Dec equal-weight trims (TDC, GPS, VSCO, TPR): each sell filled within 3 seconds, but the reduced
+broker stop went back 5.8 to 7.4 minutes later, and each re-place raised a warn `stop_lapsed` alert.
+
+- Cause 1: after a sell, the broker's order history sometimes does not list the fill yet. The fill check then
+  waited a full broker interval (300 s). Now `refresh_broker` asks to run again in 20 s while any order intent is
+  unresolved, so every fill (buy or sell) is confirmed within about 20 to 40 s.
+- Cause 2: a stop cancelled for a planned part-sale (`for_exit=active_trim`) was re-placed through the lapsed-stop
+  path. It now logs an info `stop_resized` event with `after: "active_trim"`; `stop_lapsed` stays for stops that
+  really went missing.
+- Tests: `test_an_unresolved_order_is_checked_again_within_seconds` and new checks in
+  `test_equal_weight_trims_and_top_ups_work_with_stops_resting` (both fail on agent-1.27.2).
+
 ## agent-1.27.2 (27 Nov 2026): a decimals refusal no longer blocks a buy for good
 
 On 27 Nov merger_arb bought Personalis (PSNL, offer $16.25 against $14.75, closing by 31 Dec) for 2.0514 shares and T212 refused it: that line takes at most 3 decimals. The agent already learned the limit into `precision.json`, but only the stock_screen, buyback_value, gap_rebound and news_shock paths read it. The active (drop_rebound), merger_arb, social_trend, vol_squeeze/gap_go and value-timing entries still sized at their configured decimals and counted the refusal as the day's try, so the same order would have been refused again each day. Now every buy is floored to the learned precision in `Agent._order`, and a refusal for too many decimals (`execution.precision_reject`) no longer counts as a try, so the entry is re-sent at the right decimals on the next step. Test: `test_a_precision_refusal_is_learned_and_the_buy_retried_at_fewer_decimals`.
