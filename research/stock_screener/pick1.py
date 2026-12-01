@@ -27,7 +27,7 @@ def _cache_key(today: str | None = None) -> str:
     fundamentals refresh is as of today, so a new day always rebuilds)."""
     import hashlib, os
     from datetime import date
-    parts = [today or date.today().isoformat()]
+    parts = [today or date.today().isoformat(), "delisted=" + os.environ.get("RESEARCH_DELISTED", "0")]
     for f in [DATA / n for n in _CACHE_INPUTS] + [Path(__file__), Path(xs.__file__)]:
         try:
             st = os.stat(f)
@@ -224,7 +224,7 @@ def backtest(df, start="2015-01-31", end="2022-12-31", min_cap=2e9, every=12, la
         pr = h["ret_next"].fillna(0).mean()
         ur = gu["ret_next"].dropna().mean()
         rows.append({"month": nxt, "port": pr - 2 * cost * turn, "port_gross": pr, "univ": ur, "turn": turn,
-                     "n": len(h), "names": ",".join(sorted(h["ticker"].astype(str)))})
+                     "n": len(h), "names": ",".join(sorted(h["ticker"].fillna("?").astype(str)))})
     return pd.DataFrame(rows).set_index("month")
 
 

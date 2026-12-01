@@ -33,6 +33,10 @@ def load(data: Path = DATA) -> pd.DataFrame:
     """One row per company-month with metrics, price, market cap, size band and next-month return."""
     m = pd.read_csv(data / "monthly_metrics.csv.gz", dtype={"cik": int})
     p = pd.read_csv(data / "prices_monthly.csv.gz", dtype={"cik": int})
+    if os.environ.get("RESEARCH_DELISTED") == "1" and (data / "delisted_prices_monthly.csv.gz").exists():
+        # Q250/S11: add Tiingo month-end prices of companies that left the panel (off by default; survivor check only)
+        d = pd.read_csv(data / "delisted_prices_monthly.csv.gz", dtype={"cik": int})
+        p = pd.concat([p, d[~d["cik"].isin(p["cik"])]], ignore_index=True)
     p = p[p["currency"] == "USD"].sort_values(["cik", "month"]).drop_duplicates(["cik", "month"], keep="last")
     p["ret_next"] = p.groupby("cik")["adjclose"].shift(-1) / p["adjclose"] - 1
     # a gap in monthly bars means the next row is not the next month: no return
