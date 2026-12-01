@@ -34,18 +34,25 @@ if __name__ == '__main__':
         except urllib.error.HTTPError as e:
             open(base + '.err', 'w').write(f'HTTP {e.code}\n'); err += 1; log.write(f'{r.ticker} err {e.code}\n'); continue
         if b[:6] == b'Error:':
+            if b'not found' in b:
+                open(base + '.err', 'w').write(b.decode(errors='replace') + '\n'); err += 1; log.write(f'{r.ticker} not found\n'); continue
             log.write(f'stop: {b[:80]!r}\n'); print('Tiingo refused:', b[:100].decode(errors='replace')); break
         try:
             df = pd.read_csv(io.BytesIO(b))
             lastp = str(df.date.max())[:7] if len(df) else ''
         except Exception as e:
             open(base + '.err', 'w').write(f'parse {e}\n'); err += 1; continue
-        lim_m = (pd.Period(r['last'], 'M') + 3).strftime('%Y-%m') if r['last'] < '2023' else '2022-12'
-        lo_m = (pd.Period(min(r['last'], '2022-12'), 'M') - 3).strftime('%Y-%m')
+        # Accept window (revised 1 Dec before any test used the data): companies keep filing ~12-15 months after the
+        # stock stops trading (10-K/final reports), so the last price may sit up to 24 months before the last SEC
+        # filing; a series still trading at 2022-12 for a company whose SEC filings stopped before 2022-07 is a
+        # reused ticker and is rejected.
+        lim_m = (pd.Period(r['last'], 'M') + 3).strftime('%Y-%m') if r['last'] < '2022-07' else '2022-12'
+        if lim_m >= '2022-12' and r['last'] < '2022-07': lim_m = '2022-11'
+        lo_m = (pd.Period(min(r['last'], '2022-12'), 'M') - 24).strftime('%Y-%m')
         if lastp and lo_m <= lastp <= lim_m:
             open(base, 'wb').write(b); acc += 1; log.write(f'{r.ticker} ok last {lastp} sec {r["last"]}\n')
         else:
-            open(base + '.reject', 'w').write(f'last price {lastp or "none"} vs SEC last {r["last"]}\n'); rej += 1
+            open(base + '.reject', 'wb').write(f'# last price {lastp or "none"} vs SEC last {r["last"]}\n'.encode() + b); rej += 1
             log.write(f'{r.ticker} reject last {lastp} sec {r["last"]}\n')
     print(f'fetched {done}: accepted {acc}, rejected {rej}, errors {err}; '
           f'total accepted {sum(f.endswith(".csv") for f in os.listdir(OUT))} of {len(x)}')
