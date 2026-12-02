@@ -22,6 +22,8 @@ import time
 from . import active, execution
 
 NAME = "stock_screen"
+BROKER_MIN_GBP = 1.0  # T212 refuses an order worth under GBP 1 ("min-value-exceeded")
+MIN_MARGIN = 1.1      # quote and FX can differ from the broker's own valuation; keep 10% headroom
 
 
 def watch(sc: dict | None) -> list[str]:
@@ -370,8 +372,8 @@ def ew_orders(sc, records, positions, quote_of, fx, now, vwrp_px, state, market_
         qty = math.floor(abs(diff) / (q["price"] / fx) * d) / d
         if diff < 0:
             qty = min(qty, float(positions[t].get("quantityAvailableForTrading") or 0))
-        if qty <= 0:
-            continue
+        if qty <= 0 or qty * q["price"] / fx < max(ew.get("min_trade_gbp", 1.0), BROKER_MIN_GBP) * MIN_MARGIN:
+            continue  # agent-1.27.4: after rounding the order itself must clear T212's GBP 1 minimum, with room to spare
         kind = "active_topup" if diff > 0 else "active_trim"
         o = (t, qty if diff > 0 else -qty, qty * q["price"] / fx, q["price"], True,
              f"{NAME} equal-weight {'top-up' if diff > 0 else 'trim'} (Q237b bench, unproven): "

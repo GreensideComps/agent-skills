@@ -119,6 +119,24 @@ def test_equal_weight_trims_and_top_ups(monkeypatch):
     assert s.ew_orders(*args, {}, lambda t: False)[2]                      # market shut: waits, month not done
 
 
+
+def test_a_trim_that_rounds_under_the_broker_minimum_is_not_sent(monkeypatch):
+    """agent-1.27.4: before, a GBP 1.05 gap rounded to 0.010 shares (GBP 1.04 at the quote, GBP 0.96 at the broker) and
+    T212 refused it twice ("must trade at least 1.00"), after the LULU stop had been cancelled for it (2 Dec 2026)."""
+    trades = [{"ticker": t, "id": t.lower(), "ts": "2026-11-03T15:00:00Z", "signal": {"strategy": s.NAME}}
+              for t in ("A_US_EQ", "B_US_EQ", "C_US_EQ")]
+    monkeypatch.setattr(s.active, "open_trades", lambda records: trades)
+    pos = {t: {"quantity": 1.0, "quantityAvailableForTrading": 1.0, "walletImpact": {"currentValue": v}}
+           for t, v in (("A_US_EQ", 11.58), ("B_US_EQ", 10.0), ("C_US_EQ", 10.0))}
+    q = {"A_US_EQ": {"price": 104.0}, "B_US_EQ": {"price": 10.0}, "C_US_EQ": {"price": 10.0}}
+    sc = {"ew_rebalance": {"enabled": True, "from": "2026-12", "min_trade_gbp": 1.0}}
+    trims, tops, _ = s.ew_orders(sc, [], pos, q.get, 1.0, 1796126400.0, None, {}, lambda t: True)
+    assert trims == [] and tops == []
+    pos["A_US_EQ"]["walletImpact"]["currentValue"] = 12.2                     # a GBP 1.47 gap: 0.014 sh, GBP 1.46
+    trims, _, _ = s.ew_orders(sc, [], pos, q.get, 1.0, 1796126400.0, None, {}, lambda t: True)
+    assert [(o[0], o[1]) for o in trims] == [("A_US_EQ", -0.014)]
+
+
 def test_closed_result_counts_trims_and_top_ups():
     def rec(kind, net, fee=0.0):
         return {"signal": {"type": kind}, "broker": {"fill": {"walletImpact": {"netValue": net,

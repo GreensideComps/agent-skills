@@ -578,6 +578,19 @@ Sandisk's -30% broker stop sold it on 17 Nov and the screener bought it back on 
 
 Sandisk split 8-for-1 on 20 Nov. The broker cancelled its stop and the holding went from 0.037 to 0.296 shares, but the trade kept its pre-split entry price (804.96). At the US open the agent read -88.8% and sold it as a disaster stop; the true move since entry was about -11%. `active.split_factor` now compares the broker's share count with the shares the trade bought: a whole ratio of 2 to 50, or its inverse, within 2% is a split, and the entry price is divided by it for exits, broker stop levels and the exit review (`active.entry_px`). It applies only when the trade is the sole open one in that ticker. A pick sold by the agent-side disaster stop is also kept out until the next monthly refresh, like a broker stop (agent-1.27). Test: `test_a_stock_split_scales_the_entry_price_and_does_not_trip_the_disaster_stop`.
 
+## agent-1.27.4 (2 Dec 2026): no trim under the broker's GBP 1 minimum; a trim that did not go out gets its stop back in 2 minutes
+
+Found in the 2 Dec LULU trim: the equal-weight gap was just over GBP 1, but 3-decimal rounding made the order itself
+worth GBP 0.96 at the broker. T212 refused it twice ("must trade at least 1.00", two critical alerts), and the agent
+had cancelled LULU's broker stop each time, leaving it unprotected for about 61 minutes in total (each wait was the
+30-minute exit grace). The trim filled at 19:12Z once the price let 0.013 shares clear GBP 1.
+
+- `stock_screen.ew_orders` now checks the order's own value after rounding: it must be at least
+  max(`min_trade_gbp`, GBP 1) x 1.1, or the name is skipped for this pass (and its stop is never touched).
+- `active.stop_action`: a stop cancelled for an `active_trim` is put back after 120 s (`TRIM_GRACE_S`) if the sale
+  has not changed the position; full exits keep the 30-minute grace.
+- Tests: `test_a_trim_that_rounds_under_the_broker_minimum_is_not_sent` and new `test_stop_action_states` cases.
+
 ## agent-1.27.3 (1 Dec 2026): a trimmed holding gets its smaller stop back within seconds
 
 Found in the 1 Dec equal-weight trims (TDC, GPS, VSCO, TPR): each sell filled within 3 seconds, but the reduced

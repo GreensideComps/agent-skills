@@ -248,6 +248,9 @@ def test_stop_action_states():
     assert sa({"order_id": None, "qty": 1.0, "cancelled": iso_(now - 60), "why": "time"}, 1.0, now) == "wait"
     assert sa({"order_id": None, "qty": 1.0, "cancelled": iso_(now - 1801), "why": "time"}, 1.0, now) == "replace"
     assert sa({"order_id": None, "qty": 1.0, "cancelled": iso_(now - 60), "why": "active_trim"}, 0.8, now) == "replace"
+    assert sa({"order_id": None, "qty": 1.0, "cancelled": iso_(now - 60), "why": "active_trim"}, 1.0, now) == "wait"
+    assert sa({"order_id": None, "qty": 1.0, "cancelled": iso_(now - 121), "why": "active_trim"}, 1.0, now) == "replace"
+    assert sa({"order_id": None, "qty": 1.0, "cancelled": iso_(now - 121), "why": "time"}, 1.0, now) == "wait"  # exits: 30 min
     assert sa({"order_id": None, "cancelled": iso_(now - 5), "resized": True}, 1.0, now) == "replace"
     for k in ("cancelled", "rejected", "lost"):
         assert sa({"order_id": None, k: iso_(now - 5)}, 1.0, now) == "replace"                  # first loss: at once

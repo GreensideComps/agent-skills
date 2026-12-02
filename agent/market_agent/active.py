@@ -270,6 +270,7 @@ def open_trades(records: list[dict]) -> list[dict]:
 STOP_RETRY_S = 1800        # first wait after a broker refusal, cancellation or loss; doubles per attempt
 STOP_RETRY_MAX_S = 6 * 3600
 EXIT_GRACE_S = 1800        # a stop the agent cancelled for an exit or trim is put back if that never happened
+TRIM_GRACE_S = 120         # agent-1.27.4: a part-sale goes out on the next pass, so a trim that did not is put back fast
 QTY_TOL = 1e-6
 
 
@@ -325,7 +326,8 @@ def stop_action(prev: dict | None, qty: float, now: float) -> str:
     if prev.get("why"):  # the agent's own cancel ahead of an exit or trim
         since = _ts(prev.get("cancelled"))
         changed = abs(float(prev.get("qty") or 0) - qty) > QTY_TOL + 1e-4 * abs(qty)
-        return "replace" if changed or now - since >= EXIT_GRACE_S else "wait"
+        grace = TRIM_GRACE_S if prev.get("why") == "active_trim" else EXIT_GRACE_S
+        return "replace" if changed or now - since >= grace else "wait"
     if prev.get("resized"):
         return "replace"
     for k in ("cancelled", "rejected", "lost"):
