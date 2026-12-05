@@ -1,0 +1,14 @@
+{
+ "agent_ref": "claude/research-office-plan-sseamv",
+ "agent_running": true,
+ "agent_sha": "4dee33d43add18790b05fae68f03c9c38c6fe9e9",
+ "duty_failures": [],
+ "heartbeat_age_s": 40,
+ "loops": 1107,
+ "phase": "running",
+ "restarts": 0,
+ "run_id": "47524351691",
+ "t": 1796513438.9332256,
+ "ts": "2026-12-05T23:30:38Z",
+ "version": "agent-1.27.5"
+}
