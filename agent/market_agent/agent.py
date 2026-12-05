@@ -43,6 +43,9 @@ def load_config(path: Path | None = None) -> dict:
 FRAMES = "https://data.sec.gov/api/xbrl/frames/dei/EntityCommonStockSharesOutstanding/shares/{p}.json"
 
 
+MERGER_START_DELAY_S = 480
+
+
 class Agent:
     def __init__(self, store, client, cfg: dict, *, ambiguous_exc, api_exc, get=feeds.http_get,
                  clock=time.time, sleep=time.sleep, sec_get=None):
@@ -50,7 +53,9 @@ class Agent:
         self.s, self.c, self.cfg, self.get, self.clock, self.sleep = store, client, cfg, get, clock, sleep
         self.ex = execution.Executor(store, client, ambiguous_exc, api_exc)
         self.wiki_get = feeds.wiki_get if get is feeds.http_get else get
-        self.due: dict[str, float] = {}
+        # agent-1.27.5: the first merger scan waits out the start-up burst of SEC requests (R35: every SEC HTTP 500
+        # since 4 Nov hit the first scan, 1.8-3.8 min into a fresh run); deals change over days, not minutes
+        self.due: dict[str, float] = {"merger": clock() + MERGER_START_DELAY_S}
         self.fail: dict[str, int] = {}
         self.skipped: dict[str, float] = {}
         self.quotes: dict[str, dict] = {}      # last validated quote per Yahoo symbol

@@ -296,3 +296,18 @@ def test_an_unresolved_order_is_checked_again_within_seconds(tmp_path):
     clock.t = ag.due["broker"]
     ag._run("broker", ag.refresh_broker)                                       # history has no record of it yet
     assert ag.due["broker"] - clock() == 20
+
+
+def test_the_first_merger_scan_waits_out_the_start_up_burst(tmp_path):
+    """agent-1.27.5 (R35): all 11 SEC HTTP 500s from 4 Nov to 4 Dec hit the first merger scan, 1.8-3.8 min into a
+    fresh run; the first scan now waits 8 minutes, later scans keep their interval."""
+    from market_agent import agent as agent_mod
+    ag, b, st, clock = make(tmp_path)
+    calls = []
+    ag._run("merger", lambda: calls.append(clock()))
+    assert calls == []                                                   # just started: not yet
+    assert ag.due["merger"] == T0 + agent_mod.MERGER_START_DELAY_S
+    clock.t = T0 + agent_mod.MERGER_START_DELAY_S
+    ag._run("merger", lambda: calls.append(clock()))
+    assert calls == [clock.t]
+    assert ag.due["merger"] == clock.t + ag.cfg["intervals_s"]["merger"]

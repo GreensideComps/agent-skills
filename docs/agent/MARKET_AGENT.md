@@ -578,6 +578,10 @@ Sandisk's -30% broker stop sold it on 17 Nov and the screener bought it back on 
 
 Sandisk split 8-for-1 on 20 Nov. The broker cancelled its stop and the holding went from 0.037 to 0.296 shares, but the trade kept its pre-split entry price (804.96). At the US open the agent read -88.8% and sold it as a disaster stop; the true move since entry was about -11%. `active.split_factor` now compares the broker's share count with the shares the trade bought: a whole ratio of 2 to 50, or its inverse, within 2% is a split, and the entry price is divided by it for exits, broker stop levels and the exit review (`active.entry_px`). It applies only when the trade is the sole open one in that ticker. A pick sold by the agent-side disaster stop is also kept out until the next monthly refresh, like a broker stop (agent-1.27). Test: `test_a_stock_split_scales_the_entry_price_and_does_not_trip_the_disaster_stop`.
 
+## agent-1.27.5 (5 Dec 2026): the first merger scan of a run waits 8 minutes
+
+All 11 SEC HTTP 500s from 4 Nov to 4 Dec (11 of 198 hosted runs) hit the first merger scan, 1.8 to 3.8 minutes after a fresh run started, while the start-up burst of SEC requests was still going; each recovered on the 60 s retry. The first merger scan now runs 8 minutes after start (`MERGER_START_DELAY_S`); later scans keep their interval. Takeover deals change over days, so the wait costs nothing. Improvement backlog R35.
+
 ## agent-1.27.4 (2 Dec 2026): no trim under the broker's GBP 1 minimum; a trim that did not go out gets its stop back in 2 minutes
 
 Found in the 2 Dec LULU trim: the equal-weight gap was just over GBP 1, but 3-decimal rounding made the order itself
