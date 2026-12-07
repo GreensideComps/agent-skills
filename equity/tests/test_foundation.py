@@ -88,6 +88,31 @@ def test_sec_client_retries_429_caches_and_paces(make_sec):
     assert len(t.calls) == 2
 
 
+def test_sec_client_retries_dropped_connections_then_raises_sec_error(make_sec, tmp_path):
+    import urllib.error
+    from equity.sec import SecClient
+    facts, _, _ = make_facts()
+    url = FACTS_URL.format(cik=1234)
+    calls = []
+
+    def flaky(u, headers, timeout):
+        calls.append(u)
+        if len(calls) == 1:
+            raise urllib.error.URLError(ConnectionResetError(104, "Connection reset by peer"))
+        return 200, json.dumps(facts).encode()
+
+    sec = SecClient(ua="t a@b.co", transport=flaky, cache_dir=tmp_path / "c1", sleep=lambda s: None, clock=lambda: 0.0)
+    assert sec.company_facts(1234)["entityName"] == "Example Corp" and len(calls) == 2
+
+    def dead(u, headers, timeout):
+        raise urllib.error.URLError(ConnectionResetError(104, "Connection reset by peer"))
+
+    sec = SecClient(ua="t a@b.co", transport=dead, cache_dir=tmp_path / "c2", sleep=lambda s: None, clock=lambda: 0.0)
+    with pytest.raises(SecError, match="connection failed"):
+        sec.company_facts(1234)
+    assert sec.requests_made == sec.max_attempts
+
+
 def test_sec_client_does_not_retry_404(make_sec):
     sec, t = make_sec({FACTS_URL.format(cik=9): [(404, {})]})
     with pytest.raises(SecError):

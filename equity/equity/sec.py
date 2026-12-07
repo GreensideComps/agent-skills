@@ -69,7 +69,16 @@ class SecClient:
                     self.sleep(wait)
             self._last = self.clock()
             self.requests_made += 1
-            status, body = self.transport(url, {"User-Agent": self.ua, "Accept-Encoding": "identity"}, 30)
+            try:
+                status, body = self.transport(url, {"User-Agent": self.ua, "Accept-Encoding": "identity"}, 30)
+            except (urllib.error.URLError, TimeoutError, OSError) as e:
+                # A dropped connection (e.g. "Connection reset by peer") is transient: back off and retry, then raise
+                # SecError so callers skip one company instead of the whole ingest step dying (7 Dec 2026 run).
+                if attempt < self.max_attempts:
+                    self.sleep(delay)
+                    delay *= 2
+                    continue
+                raise SecError(f"connection failed for {url}: {type(e).__name__}: {e}") from e
             if status == 200:
                 data = json.loads(body)
                 path.parent.mkdir(parents=True, exist_ok=True)
