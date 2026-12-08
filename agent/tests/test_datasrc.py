@@ -288,3 +288,21 @@ def test_an_empty_history_is_missing_data_not_a_crash():
     get = lambda url, params: {"chart": {"result": [{"indicators": {"quote": [{"close": [None], "volume": [0]}]}}]}}  # noqa: E731
     with pytest.raises(feeds.FeedError):
         review.history("SPY", get)
+
+
+def test_quotes_cache_per_symbol_so_a_changing_leftover_set_does_not_refetch(tmp_path):
+    """agent-1.27.6 (E39): Yahoo leaves a different few US names unpriced from minute to minute; each change used to
+    refetch, spending the 45-an-hour Tiingo budget off-hours. Now only symbols not asked for within ttl are fetched."""
+    asked, t = [], [NOW]
+    h, calls = make(tmp_path, {"/iex/": lambda p: asked.append(p["tickers"]) or
+                               [{"ticker": t, "tngoLast": 1.0} for t in p["tickers"].split(",") if t != "GONE"]}, clock=lambda: t[0])
+    h.quotes(["A", "B"], ttl=1800)
+    h.quotes(["A"], ttl=1800)
+    h.quotes(["B", "GONE"], ttl=1800)
+    h.quotes(["A", "GONE"], ttl=1800)
+    assert asked == ["A,B", "GONE"]  # GONE is asked once even though IEX has no row for it
+    t[0] = NOW + 1800
+    assert h.quotes(["A"], ttl=1800)["A"]["tngoLast"] == 1.0
+    assert asked[-1] == "A"  # past ttl, only what is wanted now
+    doc = json.loads((tmp_path / "tiingo_usage.json").read_text())
+    assert doc["by_type"]["2026-11"] == {"iex_tickers": 3}

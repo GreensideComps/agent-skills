@@ -40,6 +40,19 @@ RANGE_DAYS = {"5d": 10, "1mo": 35, "3mo": 100, "6mo": 190, "1y": 370, "2y": 740}
 NY = ZoneInfo("America/New_York")
 
 
+def _call_type(path: str, params: dict | None) -> str:
+    """The kind of Tiingo call, for the per-type meter in tiingo_usage.json."""
+    if path.startswith("/tiingo/daily/"):
+        return "daily_bars"
+    if path.startswith("/tiingo/fx"):
+        return "fx"
+    if path.startswith("/iex/") and path.rstrip("/") != "/iex":
+        return "intraday_bars"
+    if path.startswith("/iex"):
+        return "iex_tickers" if (params or {}).get("tickers") else "iex_snapshot"
+    return "other"
+
+
 class BudgetError(feeds.FeedError):
     """Tiingo's free request budget is used up for now: callers retry later instead of dropping the work."""
 
@@ -95,7 +108,7 @@ class Honest:
         self.raw_get = raw_get or requests.get
         self._fx: dict | None = None
         self._snap: dict = {"at": -1e18, "rows": {}}
-        self._q: dict = {"at": -1e18, "want": [], "rows": {}}
+        self._q: dict = {"asked": {}, "rows": {}}  # agent-1.27.6: per-symbol ask times (E39)
         self.yahoo_on = yahoo
 
     # ------------------------------------------------------------ entry point (Yahoo-shaped answers)
@@ -213,7 +226,7 @@ class Honest:
         tmp.write_text(json.dumps(doc))
         tmp.replace(p)
 
-    def _meter(self, r) -> None:
+    def _meter(self, r, what: str = "other") -> None:
         """agent-1.24.3: Tiingo's free plan is capped on monthly bandwidth (the 10 Nov outage), not only on
         requests, so every response adds 1 call and its byte size to this month's totals in tiingo_usage.json
         ("calls"/"bytes": {"YYYY-MM": n}); research/improve/tiingo_meter.py reads them through the mirror."""
@@ -232,6 +245,11 @@ class Honest:
             m = doc.get(key) if isinstance(doc.get(key), dict) else {}
             m[month] = int(m.get(month, 0)) + n
             doc[key] = m
+        by = doc.get("by_type") if isinstance(doc.get("by_type"), dict) else {}  # agent-1.27.6: calls per type
+        m = by.get(month) if isinstance(by.get(month), dict) else {}
+        m[what] = int(m.get(what, 0)) + 1
+        by[month] = m
+        doc["by_type"] = by
         tmp = p.with_suffix(".tmp")
         tmp.write_text(json.dumps(doc))
         tmp.replace(p)
@@ -249,7 +267,7 @@ class Honest:
         self._budget(kind)
         r = self.raw_get(TIINGO + path, params=params or {}, timeout=timeout,
                          headers={**feeds.UA, "Authorization": f"Token {self._token()}"})
-        self._meter(r)
+        self._meter(r, _call_type(path, params))
         if r.status_code == 429:  # monthly bandwidth: probe every 3 h; any other 429 (hourly limit): back off 1 h
             bw = "bandwidth" in (getattr(r, "text", "") or str(_body(r))).lower()
             until = self.clock() + (DOWN_PROBE_S if bw else 3600)
@@ -315,24 +333,30 @@ class Honest:
         return out
 
     def quotes(self, syms: list[str], ttl: float = 240) -> dict[str, dict]:
-        """Latest IEX rows for just `syms` ({SYMBOL: row}) in one call; a failed call is not retried for 15 min."""
-        now, want = self.clock(), {s.upper() for s in syms}
+        """Latest IEX rows ({SYMBOL: row}) for `syms`; only symbols not asked for within `ttl` are fetched, in one call;
+        a failed call is not retried for 15 min. agent-1.27.6 (E39): the cache is per symbol. Before, any change in the
+        set Yahoo left over (a thin name dropping in and out) refetched the whole set, so the agent spent its whole
+        45-an-hour Tiingo budget off-hours, one call a minute."""
+        now = self.clock()
         q = self._q
         if now < q.get("fail_until", 0):
             raise feeds.FeedError(q.get("why", "tiingo iex: backing off"))
-        if now - q["at"] >= ttl or not want <= set(q["want"]):
+        stale = sorted(s for s in {x.upper() for x in syms} if now - q["asked"].get(s, -1e18) >= ttl)
+        if stale:
             try:
-                rows = self.tiingo("/iex/", {"tickers": ",".join(sorted(want))}, kind="quotes")
+                rows = self.tiingo("/iex/", {"tickers": ",".join(stale)}, kind="quotes")
             except BudgetError:
                 raise
             except feeds.FeedError as e:
-                self._q = {**q, "fail_until": now + 900, "why": str(e)}
+                q["fail_until"], q["why"] = now + 900, str(e)
                 raise
             if not isinstance(rows, list):
                 raise feeds.FeedError(f"tiingo iex: unexpected reply {str(rows)[:80]}")
-            self._q = {"at": now, "want": sorted(want),
-                       "rows": {r["ticker"].upper(): r for r in rows if r.get("ticker")}}
-        return self._q["rows"]
+            for s in stale:  # a symbol IEX does not return is asked again only after ttl, like one it does
+                q["asked"][s] = now
+                q["rows"].pop(s, None)
+            q["rows"].update({r["ticker"].upper(): r for r in rows if r.get("ticker")})
+        return q["rows"]
 
     def snapshot(self, ttl: float = 1800) -> dict[str, dict]:
         """Every US ticker's latest IEX/consolidated row ({SYMBOL: row}) in one call, for the liquidity pre-filter and
