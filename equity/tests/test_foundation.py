@@ -104,6 +104,19 @@ def test_sec_client_retries_dropped_connections_then_raises_sec_error(make_sec, 
     sec = SecClient(ua="t a@b.co", transport=flaky, cache_dir=tmp_path / "c1", sleep=lambda s: None, clock=lambda: 0.0)
     assert sec.company_facts(1234)["entityName"] == "Example Corp" and len(calls) == 2
 
+    import http.client
+    calls.clear()
+
+    def truncated(u, headers, timeout):
+        calls.append(u)
+        if len(calls) == 1:
+            raise http.client.IncompleteRead(b"partial")
+        return 200, json.dumps(facts).encode()
+
+    sec = SecClient(ua="t a@b.co", transport=truncated, cache_dir=tmp_path / "c3", sleep=lambda s: None,
+                    clock=lambda: 0.0)
+    assert sec.company_facts(1234)["entityName"] == "Example Corp" and len(calls) == 2
+
     def dead(u, headers, timeout):
         raise urllib.error.URLError(ConnectionResetError(104, "Connection reset by peer"))
 

@@ -11,6 +11,7 @@ any past state can be re-derived from the source; the cache is only an optimisat
 """
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import time
@@ -71,8 +72,8 @@ class SecClient:
             self.requests_made += 1
             try:
                 status, body = self.transport(url, {"User-Agent": self.ua, "Accept-Encoding": "identity"}, 30)
-            except (urllib.error.URLError, TimeoutError, OSError) as e:
-                # A dropped connection (e.g. "Connection reset by peer") is transient: back off and retry, then raise
+            except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException) as e:
+                # A dropped connection or a body cut short (http.client.IncompleteRead, 10 Dec 2026) (e.g. "Connection reset by peer") is transient: back off and retry, then raise
                 # SecError so callers skip one company instead of the whole ingest step dying (7 Dec 2026 run).
                 if attempt < self.max_attempts:
                     self.sleep(delay)
